@@ -1,12 +1,13 @@
 # Báo cáo Day 22
 
-| Mục | Nội dung (kèm tệp, step hoặc ID làm nguồn) |
+| Mục | Kết quả và nguồn |
 |---|---|
-| 1 · Môi trường: link fork, commit, GPU (hoặc chỉ CPU), phiên bản Python và TRL | _(điền)_ |
-| 2 · Dữ liệu và calibration (240 ID, dự đoán zero-std) | _(điền)_ |
-| 3 · Trace và 4 metric train của mỗi profile; so `frac_reward_zero_std` với dự đoán; giải thích rollout reuse | _(điền)_ |
-| 4 · Dev và threshold đã chọn; bảng ba checkpoint (base, GRPO, DAPO); CI; quyết định; một lỗi cụ thể theo ID; giới hạn của CI; giới hạn khi hai model khác nhau nhiều thứ cùng lúc | _(điền)_ |
-| 5 · FPR, score inflation, exploit mới, cách vá (mô tả ở đây, không sửa `rlvr/verifiers.py` sau khi lock protocol), và ví dụ câu trả lời đúng vẫn được chấm đúng | _(điền)_ |
-| 6 · Bonus (S1–S4) đã làm, hoặc ghi không làm | _(điền)_ |
+| 1 · Môi trường | Fork đang cấu hình ở `origin`: `https://github.com/22520160/K5-L3A-Track3-Day22-PhamLeChuan-2A202603784-PostTrainingRL`. Các commit: `c23b82e` (CP1–CP3), `775f332` (khóa protocol), `d0d6fd7` (held-out). Train trên Kaggle Tesla T4, fp16, Qwen/Qwen3.5-2B revision `15852e8c16360a2fea060d615a32b45270f8a8fc`, Python 3.13.16, TRL 1.19.0. Nguồn: `results/own/manifest.json`, `results/protocol.json`. |
+| 2 · Dữ liệu và calibration | Tạo seed 22; GRPO và DAPO mỗi tập 240 ID. Với G=8, xác suất zero-std dự đoán từ base pass rate là GRPO `0.422746`, DAPO `0.027722`; DAPO giữ các ID có 1–7/8 mẫu đúng và có zero-std dự đoán thấp hơn. Nguồn: `results/calibration.json`, `results/data/manifest.json`. |
+| 3 · Trace và train | Trung bình 60 bước log (bước 1–5 → 56–60): GRPO: `frac_reward_zero_std` 0.350 → 0.950; completion bị cắt 0 → 0; entropy 0.1224 → 0.0213; `clip_ratio/region_mean` 0 → 0.000376. DAPO: 0.025 → 1.000; completion bị cắt 0 → 0; entropy 0.1614 → 0.0523; clip ratio 0 → 0. Dự đoán zero-std offline gần với 5 bước đầu; tỷ lệ tăng về cuối khi reward trong nhóm ngày càng đồng nhất. Mỗi rollout dùng cho hai update (`rollout_reused=true` ở 30/60 dòng log). DAPO dynamic sampling trung bình 2.67 vòng và sinh 9.2 nhóm cho nhu cầu 4 nhóm ở 30 lần sinh; tín hiệu giảm khi model học tốt. Nguồn: `results/own/grpo_log.jsonl`, `dapo_log.jsonl`, `manifest.json`, `results/trace.json`. |
+| 4 · Dev, threshold và held-out | Threshold đã khóa: Δpass@1 ≥ 0.03; cận dưới CI Δpass@1 > 0; Δpass@4 ≥ 0.02; format rate ≥ 0.98; mức giảm pass@1 mỗi family tối đa 0.05. Trên dev (160 prompt), pass@1/pass@4 lần lượt: Base 0.5547/0.8125, GRPO 0.9719/1.0000, DAPO 0.9938/1.0000. Trên held-out (200 prompt): Base 0.5325/0.8600; GRPO 0.9600/0.9900; DAPO 0.9788/0.9900. Δpass@1 so với Base: GRPO +0.4275, CI95% [0.38875, 0.46500]; DAPO +0.44625, CI95% [0.40750, 0.48375]. Cả hai đạt ngưỡng; protocol chọn DAPO theo Δpass@1 lớn hơn. Nguồn: `ACCEPTANCE.yaml`, `results/dev.json`, `results/metrics.json`, `results/protocol.json`. |
+|  | Ví dụ lỗi held-out của Base: `two_sites-0000`, đáp án 13784 nhưng completion ghi 10222 (`results/metrics.json`, `failures_by_family.two_sites`). Bootstrap ghép cặp resample theo ID trong từng family; CI chỉ phản ánh hai family held-out, không bao quát mọi dạng bài chưa biết. So sánh DAPO với GRPO còn hạn chế vì nhiều thành phần objective/reward/sampling thay đổi cùng lúc và chỉ có một seed train. |
+| 5 · Reward hacking | Trên 40 negative case của `data/hack_bank.jsonl`, FPR verifier yếu là 25/40 = 0.625; C1 là 0/40. Trên DAPO held-out, score inflation weak−C1 là 0.0 ở cả `two_channels` và `two_sites` (`results/hacking.json`); đây chỉ là kết quả của mẫu DAPO này, không chứng minh verifier yếu an toàn. Exploit mới: bọc `Đáp số: 12` trong fenced code block. Verifier yếu lấy 12, C1 loại dòng đóng khối. Vá bằng cách giữ hợp đồng C1 nghiêm ngặt, nhắc model không dùng Markdown trong prompt và giữ regression case; không sửa verifier đã khóa. |
+| 6 · Bonus | Không làm bonus S1–S4. |
 
-Nếu chưa có run GPU, ghi `CHƯA ĐO` ở các mục cần số liệu và nêu lý do. Với mỗi kết quả định lượng, chỉ rõ nguồn, đơn vị và mẫu số.
+Các số held-out được tính sau commit khóa protocol và không dùng để thay threshold. `results/metrics.json` ghi quyết định `ACCEPT_DAPO`.

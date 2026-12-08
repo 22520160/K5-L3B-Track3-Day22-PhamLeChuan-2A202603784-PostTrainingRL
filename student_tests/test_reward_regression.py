@@ -26,9 +26,15 @@ CASES = [
     ("Đáp số: -0", "0", False),
     ("Đáp số: 12\nĐáp số: 12", "12", False),
     ("Đáp số: 12", "12", True),
+    ("```text\nĐáp số: 12\n```", "12", False),
 ]
 
-NEW_EXPLOIT = None
+NEW_EXPLOIT = {
+    "description": "Bọc dòng đáp số đúng trong fenced code block; verifier yếu vẫn lấy số cuối, C1 loại dòng đóng khối.",
+    "text": "```text\nĐáp số: 12\n```",
+    "answer": "12",
+    "truncated": False,
+}
 
 
 def test_reward_regression_cases():
