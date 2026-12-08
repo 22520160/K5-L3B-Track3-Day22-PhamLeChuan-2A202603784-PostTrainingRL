@@ -1,5 +1,20 @@
 """Scalar exercises for grouped policy objectives."""
 
+import math
+
+
+def _finite_number(value):
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        return False
+    return isinstance(value, int) or math.isfinite(value)
+
+
+def _sample_std(values):
+    if len(values) < 2:
+        return 0.0
+    mean = sum(values) / len(values)
+    return math.sqrt(sum((value - mean) ** 2 for value in values) / (len(values) - 1))
+
 
 def group_advantages(rewards: list[float], G: int, scale: str = "group",
                      eps: float = 1e-4) -> tuple[list[float], float]:
@@ -26,7 +41,29 @@ def group_advantages(rewards: list[float], G: int, scale: str = "group",
     #        mẫu số: group -> std_g + eps, batch -> batch_std + eps, none -> 1
     #        advantage_i = (r_i - mean_g) / mẫu số   (mẫu số = 0 -> 0)
     # 4. return (advantages, số nhóm zero-std / số nhóm)
-    raise NotImplementedError("TODO CP2: group_advantages")
+    if (not isinstance(rewards, list) or isinstance(G, bool) or not isinstance(G, int) or G <= 0
+            or not _finite_number(eps) or eps < 0 or scale not in ("group", "batch", "none")):
+        raise ValueError("invalid arguments")
+    if any(not _finite_number(value) for value in rewards) or len(rewards) % G:
+        raise ValueError("rewards must be finite and divisible into groups")
+    if not rewards:
+        return [], 0.0
+    batch_std = _sample_std(rewards) if scale == "batch" else None
+    result, zero_groups = [], 0
+    group_count = len(rewards) // G
+    for start in range(0, len(rewards), G):
+        group = rewards[start:start + G]
+        mean = sum(group) / G
+        group_std = _sample_std(group)
+        scale_std = batch_std if scale == "batch" else group_std
+        if scale_std <= 1e-8:
+            zero_groups += 1
+        denominator = 1.0 if scale == "none" else scale_std + eps
+        if denominator == 0:
+            result.extend([0.0] * G)
+        else:
+            result.extend((value - mean) / denominator for value in group)
+    return result, zero_groups / group_count
 
 
 def clipped_token_loss(ratio: float, adv: float, eps_low: float = 0.2,
@@ -43,7 +80,15 @@ def clipped_token_loss(ratio: float, adv: float, eps_low: float = 0.2,
     # 1. Kiểm tra miền -> ValueError. eps_high None -> dùng eps_low.
     # 2. clipped = clamp(ratio, 1 - eps_low, 1 + eps_high)
     # 3. return -min(ratio * adv, clipped * adv)
-    raise NotImplementedError("TODO CP2: clipped_token_loss")
+    if (not _finite_number(ratio) or ratio < 0 or not _finite_number(adv)
+            or not _finite_number(eps_low) or eps_low < 0):
+        raise ValueError("invalid arguments")
+    if eps_high is None:
+        eps_high = eps_low
+    if not _finite_number(eps_high) or eps_high < 0:
+        raise ValueError("eps_high must be finite and nonnegative")
+    clipped = min(max(ratio, 1 - eps_low), 1 + eps_high)
+    return -min(ratio * adv, clipped * adv)
 
 
 def aggregate_loss(per_token: list[list[float]], mask: list[list[int]], loss_type: str) -> float:
@@ -63,4 +108,23 @@ def aggregate_loss(per_token: list[list[float]], mask: list[list[int]], loss_typ
     # 2. kept_i = các token loss của completion i có mask = 1
     # 3. grpo: trung bình mỗi completion (rỗng -> 0), rồi trung bình các completion
     #    dapo: tổng mọi token giữ lại / tổng số token giữ lại (0 token -> 0.0)
-    raise NotImplementedError("TODO CP2: aggregate_loss")
+    if not isinstance(per_token, list) or not isinstance(mask, list) or len(per_token) != len(mask):
+        raise ValueError("batch shapes must match")
+    if loss_type not in ("grpo", "dapo"):
+        raise ValueError("invalid loss_type")
+    means, total, count = [], 0.0, 0
+    for losses, row_mask in zip(per_token, mask):
+        if not isinstance(losses, list) or not isinstance(row_mask, list) or len(losses) != len(row_mask):
+            raise ValueError("row shapes must match")
+        kept = []
+        for loss, keep in zip(losses, row_mask):
+            if not _finite_number(loss) or type(keep) is not int or keep not in (0, 1):
+                raise ValueError("invalid token loss or mask")
+            if keep:
+                kept.append(float(loss))
+        total += sum(kept)
+        count += len(kept)
+        means.append(sum(kept) / len(kept) if kept else 0.0)
+    if loss_type == "grpo":
+        return sum(means) / len(means) if means else 0.0
+    return total / count if count else 0.0
